@@ -1,0 +1,214 @@
+# NexusRAG AI
+
+Maintained by [Abilash77](https://github.com/Abilash77).
+
+NexusRAG AI is a local workspace for asking questions about documents. The browser displays validated answers from the existing retrieval pipeline with numbered evidence from the indexed source chunks. Conversations stay in browser storage, and a workspace ID associates the browser with its uploaded files.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    UI[Browser workspace] --> API[FastAPI]
+    API --> Upload[LangGraph ingestion]
+    Upload --> Convert[Text conversion or OCR]
+    Convert --> W[Weaviate vectors and cross-references]
+    Convert --> Extract[Model-based graph extraction]
+    Extract --> W
+    Extract --> N[Neo4j]
+    API --> Route[LangGraph query routing]
+    Route --> W
+    Route --> N
+    Route --> MCP[Optional MCP tool service]
+    W --> Gate[Evaluation and Graph-of-Thought exploration]
+    N --> Gate
+    Gate -. Retry retrieval .-> Route
+    Gate --> Model[SGLang generation]
+    Model --> API
+```
+
+| Directory | Role |
+| --- | --- |
+| `frontend/` | Responsive HTML, CSS and JavaScript workspace served by FastAPI |
+| `backend/main.py`, `backend/workspace_api.py` | App startup, API, SSE chat, workspace and upload status |
+| `backend/notebooklm/` | Weaviate vector and cross-reference retrieval, Neo4j traversal, routing, quality gate, backtracking, Graph-of-Thought, and generation |
+| `backend/data_pipeline/pipe/` | LangGraph conversion, chunking, embeddings and graph extraction |
+| `backend/data_pipeline/UVDoc/` | Vendored document unwarping tools and their own licence |
+| `mcp_server/` | Optional HTTP tool server used by the existing MCP client |
+
+The knowledge base supports upload, indexing status, source selection, reindexing, version display and deletion. Answers show clickable source references with document names, chunk IDs and PDF page numbers. Knowledge questions use the current prompt and selected documents. Browser history does not add previous turns to the model prompt.
+
+## Install and run locally
+
+Use Python 3.11 and Docker Desktop. From the repository root in PowerShell:
+
+```powershell
+python -m venv venv
+.\venv\Scripts\python -m pip install -r requirements-local.txt
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+docker compose up -d
+docker compose ps
+.\venv\Scripts\python backend/main.py
+```
+
+Open [NexusRAG AI](http://127.0.0.1:8505/) or [API documentation](http://127.0.0.1:8505/docs). The frontend is served by FastAPI and requires no separate build or development server. Use `node --check frontend/app.js` to check JavaScript syntax.
+
+### Databases
+
+| Service | Local address | Configuration |
+| --- | --- | --- |
+| Weaviate HTTP | `http://127.0.0.1:18080` | `WEAVIATE_HOST`, `WEAVIATE_PORT` |
+| Weaviate gRPC | `127.0.0.1:50051` | `WEAVIATE_GRPC_PORT` |
+| Neo4j Browser | `http://127.0.0.1:7474` | Compose publishes the port on loopback |
+| Neo4j Bolt | `bolt://127.0.0.1:7687` | `NEO4J_URI`, `NEO4J_USER`, `NEO4J_PASSWORD` |
+
+Compose persists data in named volumes. A local Weaviate instance can be checked at `/v1/.well-known/ready`. The compose configuration runs local loopback instances with anonymous access. For a Neo4j instance with authentication, configure `NEO4J_AUTH` when initializing its volume and set matching client values in `.env`. Do not commit `.env`. Weaviate stores application-provided vectors, so keep the embedding model consistent for a populated collection.
+
+### Model services
+
+The local requirements contain API and retrieval clients. The upstream Poetry profile includes Linux/CUDA tools for model hosting and OCR. With externally managed model servers keep `SGLANG_AUTOSTART=false`; set it to `true` only when the application process has a compatible local SGLang/CUDA installation. The default upstream model layout expects two GPU devices and more memory than typical laptop GPUs provide.
+
+| Purpose | Default endpoint | Expected API |
+| --- | --- | --- |
+| Generation, routing/evaluation and graph extraction | `SGLANG_GENERATOR_ENDPOINT` on port 30000 | `/health`, `/v1/chat/completions` and optional SSE streaming |
+| Query and document embeddings | `SGLANG_EMBEDDING_ENDPOINT` on port 30001 | `/health`, `/v1/embeddings` |
+| Reranking | `SGLANG_RERANKER_ENDPOINT` on port 30002 | `/health`, `/v1/rerank` |
+| Optional refiner and query rewriter | Ports 30003 and 30004 | Follow the upstream model configuration |
+
+Match `LLM_MODEL`, `EMBEDDING_MODEL` and `RERANKER_MODEL_NAME` to the models served at those endpoints. For example, on a compatible Linux GPU host with SGLang installed:
+
+```bash
+python -m sglang.launch_server --model-path Qwen/Qwen3-8B --port 30000
+python -m sglang.launch_server --model-path Qwen/Qwen3-Embedding-4B --is-embedding --port 30001
+python -m sglang.launch_server --model-path Qwen/Qwen3-Reranker-4B --is-embedding --port 30002
+```
+
+Run each server separately with GPU placement appropriate to the host. Public Qwen weights do not require an application API key. Set `HF_TOKEN` in `.env` only if you need authenticated model downloads. `GOOGLE_API_KEY` is available for upstream components that use Google; it is not required for the SGLang chat path. The existing HTTP clients expect endpoints reachable without an interactive login.
+
+### CPU model setup on Windows
+
+A local CPU profile can use the same HTTP endpoints with llama.cpp. Download the Windows x64 CPU release and the GGUF weights for the chat and embedding models. The tested setup used Qwen3 0.6B Q4_0 and Qwen3-Embedding 0.6B Q4_K_M. [llama.cpp releases](https://github.com/ggml-org/llama.cpp/releases) ? [Chat weights](https://huggingface.co/second-state/Qwen3-0.6B-GGUF) ? [Embedding weights](https://huggingface.co/openmycel/Qwen3-Embedding-0.6B-GGUF)
+
+Set these values in `.env`:
+
+```dotenv
+SGLANG_AUTOSTART=false
+LLM_MODEL=Qwen/Qwen3-0.6B
+EMBEDDING_MODEL=Qwen/Qwen3-Embedding-0.6B
+RERANK_ENABLED=false
+```
+
+With the downloaded files in the paths below, start each command in its own PowerShell window:
+
+```powershell
+.\venv\model-runtime\bin\llama-server.exe --model venv/model-runtime/chat.gguf --host 127.0.0.1 --port 30000 --alias Qwen/Qwen3-0.6B --ctx-size 4096 --threads 4 --parallel 1 --reasoning off
+.\venv\model-runtime\bin\llama-server.exe --model venv/model-runtime/embedding.gguf --host 127.0.0.1 --port 30001 --alias Qwen/Qwen3-Embedding-0.6B --embeddings --pooling last --ctx-size 2048 --threads 4 --parallel 1
+```
+
+The smaller model is suitable for a local smoke test. Entity extraction and complex reasoning may require the larger SGLang profile.
+
+### Optional MCP tool service
+
+Start it on loopback with `.\venv\Scripts\python -m uvicorn mcp_server.main:app --host 127.0.0.1 --port 8001`. To enable tool routing in a trusted local session, set `TOOL_CALLING_ENABLED=true`, `MCP_SERVER_ENABLED=true` and `MCP_SERVER_URL=http://127.0.0.1:8001`, then restart. The server uses the repository's HTTP tool protocol. SQL execution is a placeholder. See [MCP service documentation](mcp_server/README.md).
+
+## API
+
+Pass a stable UUID in `X-Session-ID` on workspace requests. The browser generates this automatically.
+
+| Method and path | Behavior |
+| --- | --- |
+| `GET /health` | API process liveness |
+| `GET /docs` | Interactive OpenAPI documentation |
+| `GET /api/v1/files` | Workspace files and their indexing status |
+| `POST /api/v1/upload/files` | Accepts multipart field `file` and returns HTTP 202 with a document record |
+| `POST /api/v1/files/{id}/reindex` | Reindexes the original bytes into a new version |
+| `DELETE /api/v1/files/{id}` | Excludes the record and removes its vector and graph indexes across versions |
+| `POST /api/v1/evaluate` | Compares dense and hybrid retrieval using a question, expected answer and expected source IDs |
+| `POST /api/v1/chat` | Accepts `{"query":"?","sources":["?"]}`; optional source IDs come from `/files`. Streams `token`, then `answer` or `error` events |
+
+## Advanced RAG
+
+### Documents and graph indexing
+
+Upload PDF, DOCX, XLSX, CSV, Markdown, TXT or supported images up to 20 MiB. CSV and plain-text formats use UTF-8. DOCX tables and worksheet rows are translated into searchable cells. PDF text and extracted tables retain physical page numbers. Scanned pages without a text layer and images use PyMuPDF OCR. Put the appropriate Tesseract traineddata files in a local folder, then set `TESSDATA_PREFIX` to that folder and `OCR_LANGUAGE` to the language such as `eng`. Install language data before uploading scans. Set `LEGACY_LAYOUT_PIPELINE=true` to use the original GPU-backed layout and image pipeline for PDF and image uploads when its dependencies are installed. [Tesseract language data](https://github.com/tesseract-ocr/tessdata_fast)
+
+A workspace-level content digest rejects duplicate uploads. Uploads index independently of other documents. Reindexing assigns a new source ID and retains the original upload and version history. The current source allowlist excludes old versions. Deletion removes active and historical indexes, with a retryable status if cleanup fails. Original uploads and historical chat messages remain on disk or in the browser. Workspace IDs provide local scoping.
+
+The ingestion LangGraph asks the configured generation model to extract relationship JSON and checks that endpoint names are present in document text. The workflow writes document-scoped entities and relationships to both graph stores. Neo4j joins matching normalized entity names across documents within the same workspace. This is exact-name resolution with basic normalization. Aliases and ambiguous names can require review.
+
+### Retrieval, verification and evaluation
+
+Set `HYBRID_RETRIEVAL` to choose BM25 plus dense retrieval with Weaviate ranked reciprocal fusion or dense-only retrieval. `HYBRID_ALPHA` controls the vector weight. Long or compound questions can also be decomposed into separate searches. `QUERY_REWRITE_ENABLED=true` opts into the existing model-based rewrite endpoint. `RERANK_ENABLED=true` enables the existing reranker when its endpoint is available. Routes still use the LangGraph hop classifier, graph quality gate, backtracking, and Graph-of-Thought. Graph snippets can help generation, with source text used for citations.
+
+Before publishing document answers, the app finds supporting chunks, checks lexical and numeric coverage, and asks the model to verify the answer against the selected excerpts. Insufficient support triggers one wider retrieval attempt and then an explicit abstention if verification still fails. The published answer passes through the existing stream interface after verification. A small local model can reject supported paraphrases and can misjudge entailment. This is a conservative evidence check, with human verification still needed for critical use.
+
+The **Retrieval evaluation** panel compares dense and hybrid modes using a question, a reference answer and expected source documents. It reports binary faithfulness based on the verifier, reference-answer token overlap as the relevancy proxy, ranked context precision, document-level context recall, vector retrieval latency, and token usage reported by the answer and verification model. These are local reference-based metrics. Timings and token totals omit graph and routing model calls.
+
+## Tests
+
+Install `pytest` into the same environment and run `.\venv\Scripts\python -m pytest -q`. For the live two-document workflow, start the databases, model endpoints and backend, then run `.\venv\Scripts\python tests/phase2_live.py`. The script creates an isolated workspace and removes its document indexes on success. The upstream fixture scripts require their original sample inputs.
+
+## Limitations
+
+- This is a single-user loopback workspace. The workspace ID scopes documents without providing account authentication.
+- LangGraph checkpoints remain in process memory. Restarting during indexing can leave an incomplete job. Browser conversation history is stored locally and the browser storage limit applies.
+- The report under Retrieval results describes evidence passed to the model. Graph summaries can lack exact page-level provenance.
+- The vector route delegates search to the existing text/image retrievers. The graph quality gate evaluates graph paths.
+- OCR runs on image-only pages. Mixed pages with a partial text layer may need preprocessing. PDF table detection depends on the document layout. DOCX and XLSX have no physical page numbers in this ingestion path. The upstream vision/audio scripts and UVDoc benchmarks retain their own platform requirements.
+
+## Acknowledgements and licence
+
+NexusRAG AI is adapted from [LangGraph-Agentic-GraphRAG by HNEXTITS](https://github.com/hnextits/LangGraph-Agentic-GraphRAG). Copyright and attribution remain in the repository. The upstream project is dual-licensed under the [MIT License](LICENSE) or [Apache License 2.0](LICENSE-APACHE). Vendored UVDoc materials retain their [own licence](backend/data_pipeline/UVDoc/LICENSE).
+
+## Citation
+
+If you use this project in your research, please cite the following:
+
+### SGLang
+```bibtex
+@misc{zheng2023sglang,
+  title={SGLang: Efficient Execution of Structured Language Model Programs},
+  author={Lianmin Zheng and Liangsheng Yin and Zhiqiang Xie and Jeff Huang and Chuyue Sun and Cody Hao Yu and Shiyi Cao and Christos Kozyrakis and Ion Stoica and Joseph E. Gonzalez and Clark Barrett and Ying Sheng},
+  year={2023},
+  url={https://github.com/sgl-project/sglang}
+}
+```
+
+### LangGraph
+```bibtex
+@software{langgraph2024,
+  title={LangGraph: A Framework for Building Stateful Multi-Actor Applications},
+  author={LangChain AI},
+  year={2024},
+  url={https://github.com/langchain-ai/langgraph}
+}
+```
+
+### Weaviate
+```bibtex
+@software{weaviate2024,
+  title={Weaviate: An Open-Source Vector Database},
+  author={Weaviate B.V.},
+  year={2024},
+  url={https://github.com/weaviate/weaviate}
+}
+```
+
+### Neo4j
+```bibtex
+@software{neo4j2024,
+  title={Neo4j: The Graph Database Platform},
+  author={Neo4j, Inc.},
+  year={2024},
+  url={https://github.com/neo4j/neo4j}
+}
+```
+
+### OCRFlux
+```bibtex
+@software{ocrflux2024,
+  title={OCRFlux: Vision-Language Model for OCR},
+  author={ChatDOC},
+  year={2024},
+  url={https://huggingface.co/ChatDOC/OCRFlux-3B}
+}
+```

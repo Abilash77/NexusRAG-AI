@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="NexusRAG AI is a local workspace for document-grounded research.">
+  <meta name="theme-color" content="#151719">
+  <title>NexusRAG AI</title>
+  <link rel="stylesheet" href="/assets/style.css">
+  <script type="module" src="/assets/app.js"></script>
+</head>
+<body>
+  <aside id="history" class="sidebar">
+    <a class="brand" href="/"><span class="mark" aria-hidden="true">✳</span> NexusRAG AI</a>
+    <button id="new" class="primary">＋ New conversation</button>
+    <h2>Conversations</h2>
+    <nav id="conversations" aria-label="Conversation history"></nav>
+    <footer><button id="about">About NexusRAG AI</button><a href="/docs">API reference ↗</a></footer>
+  </aside>
+  <main>
+    <header class="topbar">
+      <button id="nav-toggle" class="mobile" aria-controls="history" aria-expanded="false">☰ <span class="sr-only">Conversations</span></button>
+      <span id="thread-title">New conversation</span>
+      <div class="top-actions">
+        <button id="theme" aria-label="Switch to light theme">☀</button>
+        <button id="library-toggle" class="mobile" aria-controls="library" aria-expanded="false">Sources</button>
+      </div>
+    </header>
+    <section id="transcript" aria-label="Chat transcript" tabindex="0"></section>
+    <div class="composer-wrap">
+      <form id="composer">
+        <label class="sr-only" for="question">Question</label>
+        <textarea id="question" rows="2" maxlength="8000" required placeholder="Ask a question about your documents…"></textarea>
+        <button class="primary" id="send">Send ↑</button>
+      </form>
+      <p id="chat-status" role="status"></p>
+    </div>
+  </main>
+  <aside id="library" class="library">
+    <section aria-labelledby="kb-title">
+      <h2 id="kb-title">Knowledge base</h2>
+      <p>Upload documents and choose which ones to search.</p>
+      <form id="upload">
+        <label class="upload-control">＋ Add a document<input type="file" id="file" accept=".md,.txt,.pdf,.docx,.xlsx,.csv,.png,.jpg,.jpeg,.webp"></label>
+      </form>
+      <p id="upload-status" role="status"></p>
+      <div id="documents"></div>
+    </section>
+    <section aria-labelledby="results-title">
+      <h2 id="results-title">Retrieval results</h2>
+      <p id="route"></p>
+      <div id="evidence"></div>
+    </section>
+    <section>
+      <details>
+        <summary>Retrieval evaluation</summary>
+        <form id="evaluation">
+          <label>Question<textarea id="eval-question" required></textarea></label>
+          <label>Expected answer<textarea id="eval-answer" required></textarea></label>
+          <label>Expected documents<select id="eval-sources" multiple required></select></label>
+          <button class="primary">Compare dense and hybrid</button>
+        </form>
+        <p id="eval-status" role="status"></p>
+        <div id="eval-results"></div>
+      </details>
+    </section>
+  </aside>
+  <dialog id="about-dialog">
+    <h2>About NexusRAG AI</h2>
+    <p>A local research workspace for asking questions with evidence from your documents.</p>
+    <p>NexusRAG AI is maintained by Abilash77.</p>
+    <form method="dialog"><button class="primary">Close</button></form>
+  </dialog>
+  <template id="welcome">
+    <div class="welcome">
+      <div class="mark" aria-hidden="true">✳</div>
+      <h1>What would you like<br>to investigate?</h1>
+      <p>Add a document to your knowledge base, then ask a question. Open a source to see the evidence behind an answer.</p>
+    </div>
+  </template>
+</body>
+</html>

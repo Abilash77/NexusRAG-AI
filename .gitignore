@@ -1,0 +1,46 @@
+# Node.js 
+node_modules/
+npm-debug.log*
+.env
+dist/
+
+# Python 
+__pycache__/
+*.pyc
+venv/
+.env
+
+# Java 
+target/
+*.class
+*.jar
+
+# 일반적인 항목들
+.DS_Store
+*.log
+*.tmp
+.idea/
+.vscode/
+*.ttf
+/backend/.env.example
+
+Jenkinsfile
+*.lock
+
+/logs
+
+#backend 항목
+/backend/data_pipeline/UVDoc/data/doc3D/*
+/backend/data_pipeline/UVDoc/data/UVDoc/*
+/backend/data_pipeline/temp/*
+/backend/data_pipeline/pipe/parser/test_result
+/backend/data_pipeline/pipe/parser/test_doc
+/backend/data_pipeline/Results
+/backend/data_pipeline/doc
+/backend/skill
+/backend/api
+
+#sessions
+/backend/data_pipeline/sessions
+
+.next/
