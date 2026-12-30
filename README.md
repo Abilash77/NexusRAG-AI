@@ -2,7 +2,11 @@
 
 Maintained by [Abilash77](https://github.com/Abilash77).
 
-NexusRAG AI is a local workspace for asking questions about documents. The browser displays validated answers from the existing retrieval pipeline with numbered evidence from the indexed source chunks. Conversations stay in browser storage, and a workspace ID associates the browser with its uploaded files.
+[GitHub repository](https://github.com/Abilash77/NexusRAG-AI)
+
+## Project overview
+
+NexusRAG AI is a browser workspace for asking questions about documents. It displays answers checked against retrieved evidence with numbered references to indexed source chunks. Conversations stay in browser storage, and a workspace ID associates the browser with its uploaded files.
 
 ## Architecture
 
@@ -22,7 +26,7 @@ flowchart LR
     W --> Gate[Evaluation and Graph-of-Thought exploration]
     N --> Gate
     Gate -. Retry retrieval .-> Route
-    Gate --> Model[SGLang generation]
+    Gate --> Model[Chat model endpoint]
     Model --> API
 ```
 
@@ -37,7 +41,11 @@ flowchart LR
 
 The knowledge base supports upload, indexing status, source selection, reindexing, version display and deletion. Answers show clickable source references with document names, chunk IDs and PDF page numbers. Knowledge questions use the current prompt and selected documents. Browser history does not add previous turns to the model prompt.
 
-## Install and run locally
+## Technology stack
+
+Vanilla HTML, CSS and JavaScript for the workspace, FastAPI and Uvicorn for HTTP and SSE, LangGraph for ingestion and query routing, Weaviate for vector and hybrid retrieval, and Neo4j for graph traversal. Chat and embedding model services run separately. Document parsing uses PyMuPDF, python-docx and openpyxl.
+
+## Installation and local development
 
 Use Python 3.11 and Docker Desktop. From the repository root in PowerShell:
 
@@ -110,7 +118,27 @@ The smaller model is suitable for a local smoke test. Entity extraction and comp
 
 Start it on loopback with `.\venv\Scripts\python -m uvicorn mcp_server.main:app --host 127.0.0.1 --port 8001`. To enable tool routing in a trusted local session, set `TOOL_CALLING_ENABLED=true`, `MCP_SERVER_ENABLED=true` and `MCP_SERVER_URL=http://127.0.0.1:8001`, then restart. The server uses the repository's HTTP tool protocol. SQL execution is a placeholder. See [MCP service documentation](mcp_server/README.md).
 
-## API
+## Deployment
+
+The Render Blueprint in `render.yaml` defines a web service for the workspace and API, plus private Weaviate and Neo4j services. All three use paid compute and persistent disks. The FastAPI service serves the frontend, assets and API on one HTTPS origin. Configure the Blueprint from the GitHub repository and supply the chat and embedding service values below. Render supplies `PORT` and uses `GET /health` to check process liveness.
+
+Use a dedicated demo environment with sample documents. Workspace IDs provide document scoping and the app currently has no accounts or access controls. Keep the database services on the private network.
+
+### Environment variables
+
+| Variable | Render configuration |
+| --- | --- |
+| `HOST`, `PORT` | The Blueprint binds to `0.0.0.0` on the port assigned by Render. |
+| `NEXUS_SESSIONS_ROOT` | `/var/data/sessions` on the web service disk. |
+| `WEAVIATE_HOST`, `WEAVIATE_PORT`, `WEAVIATE_GRPC_PORT` | Private service hostname, HTTP port `8080` and gRPC port `50051`. |
+| `NEO4J_HOST`, `NEO4J_URI` | The private service hostname gives `bolt://<host>:7687`. Set `NEO4J_URI` to override it. |
+| `SGLANG_GENERATOR_ENDPOINT`, `SGLANG_EMBEDDING_ENDPOINT` | Reachable base URLs serving `/health` and the corresponding `/v1/chat/completions` or `/v1/embeddings` API. |
+| `LLM_MODEL`, `EMBEDDING_MODEL` | Exact model identifiers accepted by the respective endpoints. |
+| `SGLANG_AUTOSTART`, `RERANK_ENABLED` | The Blueprint disables local model boot and optional reranking. |
+
+Use `.env.example` for local configuration. Keep service credentials in the provider's environment settings.
+
+## Backend API
 
 Pass a stable UUID in `X-Session-ID` on workspace requests. The browser generates this automatically.
 
@@ -149,7 +177,7 @@ Install `pytest` into the same environment and run `.\venv\Scripts\python -m pyt
 
 ## Limitations
 
-- This is a single-user loopback workspace. The workspace ID scopes documents without providing account authentication.
+- The workspace ID scopes documents without providing account authentication.
 - LangGraph checkpoints remain in process memory. Restarting during indexing can leave an incomplete job. Browser conversation history is stored locally and the browser storage limit applies.
 - The report under Retrieval results describes evidence passed to the model. Graph summaries can lack exact page-level provenance.
 - The vector route delegates search to the existing text/image retrievers. The graph quality gate evaluates graph paths.

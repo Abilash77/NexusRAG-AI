@@ -1,0 +1,79 @@
+services:
+  - type: web
+    name: nexusrag-ai
+    runtime: python
+    plan: standard
+    buildCommand: pip install --index-url https://download.pytorch.org/whl/cpu torch==2.8.0 && pip install -r requirements-local.txt
+    startCommand: python backend/main.py
+    healthCheckPath: /health
+    disk:
+      name: nexusrag-uploads
+      mountPath: /var/data
+      sizeGB: 5
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.11.14"
+      - key: HOST
+        value: 0.0.0.0
+      - key: NEXUS_SESSIONS_ROOT
+        value: /var/data/sessions
+      - key: WEAVIATE_HOST
+        fromService:
+          type: pserv
+          name: nexusrag-weaviate
+          property: host
+      - key: WEAVIATE_PORT
+        value: "8080"
+      - key: WEAVIATE_GRPC_PORT
+        value: "50051"
+      - key: NEO4J_HOST
+        fromService:
+          type: pserv
+          name: nexusrag-neo4j
+          property: host
+      - key: SGLANG_AUTOSTART
+        value: "false"
+      - key: RERANK_ENABLED
+        value: "false"
+      - key: SGLANG_GENERATOR_ENDPOINT
+        sync: false
+      - key: SGLANG_EMBEDDING_ENDPOINT
+        sync: false
+      - key: LLM_MODEL
+        sync: false
+      - key: EMBEDDING_MODEL
+        sync: false
+
+  - type: pserv
+    name: nexusrag-weaviate
+    runtime: image
+    plan: standard
+    image:
+      url: cr.weaviate.io/semitechnologies/weaviate:1.32.0
+    disk:
+      name: nexusrag-vectors
+      mountPath: /var/lib/weaviate
+      sizeGB: 5
+    envVars:
+      - key: AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED
+        value: "true"
+      - key: DEFAULT_VECTORIZER_MODULE
+        value: none
+      - key: PERSISTENCE_DATA_PATH
+        value: /var/lib/weaviate
+      - key: CLUSTER_HOSTNAME
+        value: nexus-weaviate
+
+  - type: pserv
+    name: nexusrag-neo4j
+    runtime: image
+    plan: standard
+    image:
+      url: docker.io/library/neo4j:5.26-community
+    disk:
+      name: nexusrag-graph
+      mountPath: /data
+      sizeGB: 5
+    envVars:
+      - key: NEO4J_AUTH
+        value: none

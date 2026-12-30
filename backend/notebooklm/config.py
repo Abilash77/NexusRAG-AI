@@ -56,7 +56,7 @@ class RAGConfig:
         self.PROJECT_ROOT = get_project_root()
         self.DATA_ROOT = get_data_pipeline_dir()
         self.DATA_PATH = self.DATA_ROOT
-        self.SESSIONS_ROOT = self.DATA_ROOT / "sessions"
+        self.SESSIONS_ROOT = Path(os.getenv("NEXUS_SESSIONS_ROOT") or self.DATA_ROOT / "sessions")
         self.DEFAULT_DOC_DIR = self.DATA_ROOT / "doc"
         self.DEFAULT_METADATA_DIR = self.DEFAULT_DOC_DIR / "metadata"
         self.DEFAULT_METADATA_FILE = self.DEFAULT_METADATA_DIR / "file_metadata.json"
@@ -94,7 +94,8 @@ class RAGConfig:
         #############################################
         # 1-2. Neo4j 설정 (Deep Graph Traversal용)
         #############################################
-        self.NEO4J_URI = os.getenv("NEO4J_URI", "bolt://127.0.0.1:7687")
+        neo4j_host = os.getenv("NEO4J_HOST", "127.0.0.1")
+        self.NEO4J_URI = os.getenv("NEO4J_URI", f"bolt://{neo4j_host}:7687")
         self.NEO4J_USER = os.getenv("NEO4J_USER", "")
         self.NEO4J_PASSWORD = os.getenv("NEO4J_PASSWORD", "")
         self.GRAPH_MAX_HOPS = int(os.getenv("GRAPH_MAX_HOPS", "6"))
