@@ -216,7 +216,8 @@ class LangGraphUploadPipeline:
         return self.config.get_session_doc_dir(session_id) if session_id else self.config.DEFAULT_DOC_DIR
 
     def _resolve_results_base(self, session_id: Optional[str]) -> Path:
-        base = self.config.DATA_ROOT / "sessions" / session_id / "Results" if session_id else self.config.DATA_ROOT / "Results"
+        root = self.config.get_session_dir(session_id) if session_id else self.config.DATA_ROOT
+        base = root / "Results"
         base.mkdir(parents=True, exist_ok=True)
         return base
 
