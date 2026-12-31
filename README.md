@@ -8,38 +8,89 @@ Maintained by [Abilash77](https://github.com/Abilash77).
 
 NexusRAG AI is a browser workspace for asking questions about documents. It displays answers checked against retrieved evidence with numbered references to indexed source chunks. Conversations stay in browser storage, and a workspace ID associates the browser with its uploaded files.
 
-## Architecture
+## Architecture and data flow
+
+FastAPI serves the browser workspace and the API from the same origin. The browser stores conversation history locally and sends a workspace ID with each request. The API uses that ID to locate uploaded files, indexing records and the active document versions.
+
+### Document ingestion
 
 ```mermaid
-flowchart LR
-    UI[Browser workspace] --> API[FastAPI]
-    API --> Upload[LangGraph ingestion]
-    Upload --> Convert[Text conversion or OCR]
-    Convert --> W[Weaviate vectors and cross-references]
-    Convert --> Extract[Model-based graph extraction]
-    Extract --> W
-    Extract --> N[Neo4j]
-    API --> Route[LangGraph query routing]
-    Route --> W
-    Route --> N
-    Route --> MCP[Optional MCP tool service]
-    W --> Gate[Evaluation and Graph-of-Thought exploration]
-    N --> Gate
-    Gate -. Retry retrieval .-> Route
-    Gate --> Model[Chat model endpoint]
-    Model --> API
+flowchart TD
+    Upload["Upload or reindex a document"] --> Queue["Save workspace record and queue indexing"]
+    Queue --> Read["Parse text, tables, or OCR output"]
+    Read --> Chunk["Create chunks and preserve source metadata"]
+    Chunk --> Embed["Generate embeddings"]
+    Embed --> Vector[("Weaviate chunks and vectors")]
+    Vector --> Extract["Extract entities and relationships"]
+    Extract --> GraphIndex[("Weaviate cross-references and Neo4j graph")]
+    GraphIndex --> Ready["Publish active source version and indexing status"]
 ```
 
-| Directory | Role |
-| --- | --- |
-| `frontend/` | Responsive HTML, CSS and JavaScript workspace served by FastAPI |
-| `backend/main.py`, `backend/workspace_api.py` | App startup, API, SSE chat, workspace and upload status |
-| `backend/notebooklm/` | Weaviate vector and cross-reference retrieval, Neo4j traversal, routing, quality gate, backtracking, Graph-of-Thought, and generation |
-| `backend/data_pipeline/pipe/` | LangGraph conversion, chunking, embeddings and graph extraction |
-| `backend/data_pipeline/UVDoc/` | Vendored document unwarping tools and their own licence |
-| `mcp_server/` | Optional HTTP tool server used by the existing MCP client |
+The workspace disk holds original files, indexing records and intermediate results. Extraction uses the configured chat model. Weaviate stores passages and document cross-references, while Neo4j connects normalized entity names across documents in the same workspace. The browser polls the file list for indexing status.
 
-The knowledge base supports upload, indexing status, source selection, reindexing, version display and deletion. Answers show clickable source references with document names, chunk IDs and PDF page numbers. Knowledge questions use the current prompt and selected documents. Browser history does not add previous turns to the model prompt.
+### Question answering
+
+```mermaid
+flowchart TD
+    Ask["Question and selected source IDs"] --> Resolve["Resolve active documents in the workspace"]
+    Resolve --> Plan["LangGraph routing"]
+    Plan -->|Optional tool request| Tool["Execute tool and return result"]
+    Plan -->|Graph routes| Graph["Weaviate cross-references or Neo4j traversal"]
+    Graph --> Gate["Graph quality gate, backtracking and exploration"]
+    Plan -->|Vector route| Search["Dense or hybrid chunk retrieval"]
+    Gate --> Search
+    Gate -. Accepted graph context .-> Draft["Generate an answer from retrieved evidence"]
+    Search --> Draft
+    Draft --> Verify{"Evidence supports the answer?"}
+    Verify -->|Yes| Reply["Return answer with source citations"]
+    Verify -->|No| Retry["Try wider retrieval once"]
+    Retry --> Outcome["Return a verified answer or abstain"]
+    Tool --> SSE["FastAPI SSE response"]
+    Reply --> SSE
+    Outcome --> SSE
+```
+
+The document search uses the active source IDs selected in the workspace. Accepted graph snippets can add context to generation. Citations resolve to retrieved text chunks and include PDF page numbers when available. The retrieval evaluation endpoint uses the same answer path to compare dense and hybrid search.
+
+## Repository structure
+
+```text
+.
+|-- backend/
+|   |-- main.py                         FastAPI startup, health and frontend serving
+|   |-- workspace_api.py                Uploads, versions, chat and evaluation endpoints
+|   |-- config.py                       Application configuration
+|   |-- services/                       Model lifecycle and RAG service integration
+|   |-- utils/                          File, path and task queue helpers
+|   |-- notebooklm/
+|   |   |-- rag_pipeline.py             Retrieval, generation and corrective retrieval
+|   |   |-- graph_reasoner.py           LangGraph question routing and graph exploration
+|   |   |-- reasoner/                   Graph route, state, retrieval and quality helpers
+|   |   |-- router.py                   Retriever orchestration
+|   |   |-- rag_text/ and rag_image/    Search and optional reranking
+|   |   |-- generator.py                Answer generation, verification and citations
+|   |   |-- evaluator.py                Optional heuristic scoring and feedback metadata
+|   |   |-- tools/                      Optional tool dispatch and MCP client
+|   |   `-- weaviate_*.py               Weaviate indexing and access helpers
+|   `-- data_pipeline/
+|       |-- pipe/
+|       |   |-- langgraph_upload_pipeline.py  Ingestion workflow and indexing stages
+|       |   |-- document_reader.py             Text, table and OCR extraction
+|       |   |-- graph_extraction.py            Entity and relationship extraction
+|       |   |-- neo4j_manager.py               Graph writes and Neo4j connection
+|       |   `-- main_pipe/ and image_pipe/     Legacy layout, OCR and image processing
+|       `-- UVDoc/                      Vendored document unwarping tools
+|-- frontend/                           Browser UI, streaming client and local history
+|-- mcp_server/                         Optional HTTP tool service
+|-- tests/                              Unit tests and live integration script
+|-- compose.yaml                        Local Weaviate and Neo4j services
+|-- render.yaml                         Render deployment blueprint
+|-- .env.example                        Local configuration template
+|-- requirements-local.txt              Local Python dependencies
+`-- pyproject.toml                      Poetry configuration and upstream dependencies
+```
+
+The knowledge base supports upload, indexing status, source selection, reindexing, version display and deletion. Each knowledge question sends the current prompt and selected documents.
 
 ## Technology stack
 
@@ -94,7 +145,7 @@ Run each server separately with GPU placement appropriate to the host. Public Qw
 
 ### CPU model setup on Windows
 
-A local CPU profile can use the same HTTP endpoints with llama.cpp. Download the Windows x64 CPU release and the GGUF weights for the chat and embedding models. The tested setup used Qwen3 0.6B Q4_0 and Qwen3-Embedding 0.6B Q4_K_M. [llama.cpp releases](https://github.com/ggml-org/llama.cpp/releases) ? [Chat weights](https://huggingface.co/second-state/Qwen3-0.6B-GGUF) ? [Embedding weights](https://huggingface.co/openmycel/Qwen3-Embedding-0.6B-GGUF)
+A local CPU profile can use the same HTTP endpoints with llama.cpp. Download the Windows x64 CPU release and the GGUF weights for the chat and embedding models. The tested setup used Qwen3 0.6B Q4_0 and Qwen3-Embedding 0.6B Q4_K_M. [llama.cpp releases](https://github.com/ggml-org/llama.cpp/releases), [Chat weights](https://huggingface.co/second-state/Qwen3-0.6B-GGUF), and [Embedding weights](https://huggingface.co/openmycel/Qwen3-Embedding-0.6B-GGUF)
 
 Set these values in `.env`:
 
